@@ -1,4 +1,4 @@
-name: Build Windows EXE
+name: Build Windows
 
 on:
   workflow_dispatch:
@@ -7,41 +7,30 @@ on:
       - 'NatosMacrosjff.zip'
       - '.github/workflows/build-windows.yml'
 
-permissions:
-  contents: read
-
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
+
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up CMake
-        uses: lukka/get-cmake@latest
-        with:
-          cmakeVersion: 3.30.5
+      - name: Setup Visual Studio
+        uses: microsoft/setup-msbuild@v2
 
-      - name: Extract project ZIP
+      - name: Extract project
         shell: pwsh
         run: |
-          Expand-Archive -LiteralPath "NatosMacrosjff.zip" -DestinationPath "source" -Force
-          if (!(Test-Path "source/Natosmacros.5/CMakeLists.txt")) {
-            throw "CMakeLists.txt not found at source/Natosmacros.5"
-          }
+          Expand-Archive -Path "NatosMacrosjff.zip" -DestinationPath "source" -Force
 
-      - name: Configure Release
+      - name: Configure CMake
+        shell: pwsh
         working-directory: source/Natosmacros.5
-        run: cmake --preset release
+        run: |
+          cmake --preset release
 
-      - name: Build Release
+      - name: Build
+        shell: pwsh
         working-directory: source/Natosmacros.5
-        run: cmake --build --preset release --parallel
-
-      - name: Upload EXE
-        uses: actions/upload-artifact@v4
-        with:
-          name: vesta-windows-x64
-          path: source/Natosmacros.5/build/bin/vesta.exe
-          if-no-files-found: error
-          
+        run: |
+          cmake --build --preset release --parallel
