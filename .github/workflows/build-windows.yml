@@ -1,84 +1,47 @@
-name: Build Windows
+name: Build Windows EXE
 
 on:
+  workflow_dispatch:
   push:
-  pull_request:
+    paths:
+      - 'NatosMacrosjff.zip'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
 
 jobs:
-
-  build-windows:
-
-    runs-on: windows-2025
-
+  build:
+    runs-on: windows-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Git Checkout
-      uses: actions/checkout@v4
-      with:
-        submodules: recursive
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: 3.30.5
 
-    - name: Setup MSVC
-      uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: x86
+      - name: Extract project ZIP
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "NatosMacrosjff.zip" -DestinationPath "source" -Force
+          if (!(Test-Path "source/Natosmacros.5/CMakeLists.txt")) {
+            throw "CMakeLists.txt not found at source/Natosmacros.5"
+          }
 
-    - name: Copy project files from scripts
-      run: |
-        copy .github\scripts\abcspace.sln .
-        copy .github\scripts\abcexe.vcxproj .
+      - name: Configure Release
+        working-directory: source/Natosmacros.5
+        run: cmake --preset release
 
-    - name: Generate abclib.vcxproj from dsp
-      shell: powershell
-      run: |
-        # Parse source files from abclib.dsp
-        $dspContent = Get-Content "abclib.dsp" -Raw
-        $sourceFiles = [regex]::Matches($dspContent, 'SOURCE=\.\\([^\r\n]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
-        
-        Write-Host "Found $($sourceFiles.Count) source files"
-        
-        # Build source file items
-        $sourceItems = ""
-        foreach ($src in $sourceFiles) {
-            if ($src -match '^src\\base\\abcc\\.*\.c$') {
-                $obj = [System.IO.Path]::GetFileNameWithoutExtension($src)
-                $sourceItems += '    <ClCompile Include="' + $src + '"><ObjectFileName>$(IntDir)abcc_' + $obj + '.obj</ObjectFileName></ClCompile>' + "`r`n"
-            } elseif ($src -match '^src\\misc\\espresso\\.*\.c$') {
-                $obj = [System.IO.Path]::GetFileNameWithoutExtension($src)
-                $sourceItems += '    <ClCompile Include="' + $src + '"><ObjectFileName>$(IntDir)espresso_' + $obj + '.obj</ObjectFileName></ClCompile>' + "`r`n"
-            } elseif ($src -match '\.c$') {
-                $sourceItems += "    <ClCompile Include=`"$src`" />`r`n"
-            } elseif ($src -match '\.(cpp|cc)$') {
-                $sourceItems += "    <ClCompile Include=`"$src`" />`r`n"
-            } elseif ($src -match '\.h$') {
-                $sourceItems += "    <ClInclude Include=`"$src`" />`r`n"
-            }
-        }
-        
-        # Read template and replace placeholder
-        $template = Get-Content ".github\scripts\abclib.vcxproj.template" -Raw
-        $vcxproj = $template -replace '\{\{SOURCE_FILES\}\}', $sourceItems
-        Set-Content "abclib.vcxproj" $vcxproj -NoNewline
-        
-        Write-Host "abclib.vcxproj generated successfully"
+      - name: Build Release
+        working-directory: source/Natosmacros.5
+        run: cmake --build --preset release --parallel
 
-    - name: Build
-      run: |
-        msbuild abcspace.sln /m /nologo /v:m /p:Configuration=Release /p:Platform=Win32 /p:UseMultiToolTask=true
-        if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
-
-    - name: Test Executable
-      run: |
-        copy lib\x86\pthreadVC2.dll _TEST\
-        .\_TEST\abc.exe -c "r i10.aig; b; ps; b; rw -l; rw -lz; b; rw -lz; b; ps; cec"
-        if ($LASTEXITCODE -ne 0) { throw "Test failed with exit code $LASTEXITCODE" }
-
-    - name: Stage Executable
-      run: |
-        mkdir staging
-        copy _TEST\abc.exe staging\
-
-    - name: Upload package artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: package-windows
-        path: staging/
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: vesta-windows-x64
+          path: source/Natosmacros.5/build/bin/vesta.exe
+          if-no-files-found: error
+          
